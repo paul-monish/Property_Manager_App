@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -869,24 +870,55 @@ class _CreateComplaintScreenState extends ConsumerState<CreateComplaintScreen> {
     }
   }
 
-  Future<void> _handleDocumentSelection() async {
-    if (await _requestPermission(Permission.storage)) {
-      FilePickerResult? result = await FilePicker.platform.pickFiles(
-        allowMultiple: true,
-        type: FileType.any,
-      );
+  // Future<void> _handleDocumentSelection() async {
+  //   if (await _requestPermission(Permission.storage)) {
+  //     FilePickerResult? result = await FilePicker.platform.pickFiles(
+  //       allowMultiple: true,
+  //       type: FileType.any,
+  //     );
 
-      if (result != null) {
-        setState(() {
-          _selectedFiles.addAll(
-            result.paths.map((path) => File(path!)).toList(),
-          );
-        });
+  //     if (result != null) {
+  //       setState(() {
+  //         _selectedFiles.addAll(
+  //           result.paths.map((path) => File(path!)).toList(),
+  //         );
+  //       });
+  //     }
+  //   }
+  // }
+
+    Future<void> _handleDocumentSelection() async {
+      // Only check for permission on Android <= 10
+      if (await _requestPermission(Permission.storage)) {
+        FilePickerResult? result = await FilePicker.platform.pickFiles(
+          allowMultiple: true,
+          type: FileType.any,
+          withData: true,
+        );
+
+        if (result != null) {
+          setState(() {
+            _selectedFiles.addAll(result.files.map((file) {
+              if (file.path != null) {
+                return File(file.path!);
+              } else {
+                final tempFile = File("${Directory.systemTemp.path}/${file.name}");
+                tempFile.writeAsBytesSync(file.bytes!);
+                return tempFile;
+              }
+            }));
+          });
+        }
       }
     }
-  }
+
 
   Future<bool> _requestPermission(Permission permission) async {
+    // Skip requesting storage on Android 11+ (Scoped Storage handles access)
+    if (Platform.isAndroid && (await _getSdkInt()) >= 30) {
+      return true; // No need for permission
+    }
+
     final status = await permission.request();
     if (status.isDenied) {
       _showPermissionDialog(permission);
@@ -894,6 +926,23 @@ class _CreateComplaintScreenState extends ConsumerState<CreateComplaintScreen> {
     }
     return status.isGranted;
   }
+
+  /// Helper: get Android SDK version
+  Future<int> _getSdkInt() async {
+    final deviceInfo = DeviceInfoPlugin();
+    final androidInfo = await deviceInfo.androidInfo;
+    return androidInfo.version.sdkInt;
+  }
+
+
+  // Future<bool> _requestPermission(Permission permission) async {
+  //   final status = await permission.request();
+  //   if (status.isDenied) {
+  //     _showPermissionDialog(permission);
+  //     return false;
+  //   }
+  //   return status.isGranted;
+  // }
 
   void _showPermissionDialog(Permission permission) {
     final screenWidth = MediaQuery.of(context).size.width;
